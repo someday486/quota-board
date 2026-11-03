@@ -30,6 +30,7 @@ type PeopleRow = ProfilePeopleRow & {
   birthday_date: string | null;
   birthday_calendar_type: 'solar' | 'lunar';
   birthday_is_intercalation: boolean;
+  birthday_notice_enabled: boolean;
 };
 
 type BirthdayEventDbRow = BirthdayEventRow & {
@@ -66,6 +67,12 @@ type PeopleDatabase = {
         Update: Partial<BirthdayEventPayload>;
         Relationships: [];
       };
+      app_settings: {
+        Row: { key: string; value_json: unknown };
+        Insert: { key: string; value_json?: unknown };
+        Update: { value_json?: unknown };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -90,6 +97,7 @@ const BIRTHDAY_SELECT =
   'id,title,start_date,description,birthday_calendar_type,birthday_is_intercalation';
 
 const RESIGNED_AUTH_BAN_DURATION = '876000h';
+const BIRTHDAY_NOTICE_EXCLUDED_SETTING_KEY = 'birthday_notice_excluded_user_ids';
 
 function getBearerToken(req: NextRequest) {
   const authz = req.headers.get('authorization') || '';
@@ -207,10 +215,14 @@ async function readPeopleRows(sbAdmin: AdminContext['sbAdmin']) {
 
   if (profileError) throw new Error(profileError.message);
 
-  const { data: birthdayEvents, error: birthdayError } = await sbAdmin
-    .from('support_center_calendar_events')
-    .select(BIRTHDAY_SELECT)
-    .eq('category', 'birthday');
+  const [birthdayResult, excludedUserIds] = await Promise.all([
+    sbAdmin
+      .from('support_center_calendar_events')
+      .select(BIRTHDAY_SELECT)
+      .eq('category', 'birthday'),
+    readBirthdayNoticeExcludedUserIds(sbAdmin),
+  ]);
+  const { data: birthdayEvents, error: birthdayError } = birthdayResult;
 
   if (birthdayError) throw new Error(birthdayError.message);
 
@@ -229,8 +241,41 @@ async function readPeopleRows(sbAdmin: AdminContext['sbAdmin']) {
       birthday_date: birthday?.start_date ?? null,
       birthday_calendar_type: birthday?.birthday_calendar_type === 'lunar' ? 'lunar' : 'solar',
       birthday_is_intercalation: Boolean(birthday?.birthday_is_intercalation),
+      birthday_notice_enabled: !excludedUserIds.has(profile.user_id),
     };
   });
+}
+
+async function readBirthdayNoticeExcludedUserIds(sbAdmin: AdminContext['sbAdmin']) {
+  const { data, error } = await sbAdmin
+    .from('app_settings')
+    .select('value_json')
+    .eq('key', BIRTHDAY_NOTICE_EXCLUDED_SETTING_KEY)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+
+  const raw = (data as { value_json: unknown } | null)?.value_json;
+  if (!Array.isArray(raw)) return new Set<string>();
+  return new Set(raw.map(String).map((value) => value.trim()).filter(Boolean));
+}
+
+async function setBirthdayNoticeEnabled(
+  sbAdmin: AdminContext['sbAdmin'],
+  userId: string,
+  enabled: boolean,
+) {
+  const excludedUserIds = await readBirthdayNoticeExcludedUserIds(sbAdmin);
+  if (enabled) excludedUserIds.delete(userId);
+  else excludedUserIds.add(userId);
+
+  const { error } = await sbAdmin.from('app_settings').upsert(
+    {
+      key: BIRTHDAY_NOTICE_EXCLUDED_SETTING_KEY,
+      value_json: [...excludedUserIds].sort(),
+    },
+    { onConflict: 'key' },
+  );
+  if (error) throw new Error(error.message);
 }
 
 async function readProfileByUserId(sbAdmin: AdminContext['sbAdmin'], userId: string) {
@@ -675,6 +720,10 @@ export async function PATCH(req: NextRequest) {
         birthdayIsIntercalation,
         auth.actorUserId,
       );
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, 'birthday_notice_enabled')) {
+      await setBirthdayNoticeEnabled(auth.sbAdmin, userId, parseBoolean(body.birthday_notice_enabled));
     }
 
     const rows = await readPeopleRows(auth.sbAdmin);

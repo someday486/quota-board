@@ -28,6 +28,7 @@ type PreviousNotification = {
 };
 
 const LAST_SENT_SETTING_KEY = 'birthday_notice_last_sent';
+const EXCLUDED_USER_IDS_SETTING_KEY = 'birthday_notice_excluded_user_ids';
 
 function isMissingHolidayOverridesTableError(error: { message?: string; code?: string } | null) {
   const text = `${error?.code ?? ''} ${error?.message ?? ''}`;
@@ -73,7 +74,7 @@ export async function GET(req: NextRequest) {
     });
 
     const holidayRangeEnd = addDaysLocal(today, 31);
-    const [previousResult, overridesResult] = await Promise.all([
+    const [previousResult, overridesResult, excludedResult] = await Promise.all([
       supabase
         .from('app_settings')
         .select('value_json')
@@ -84,6 +85,11 @@ export async function GET(req: NextRequest) {
         .select('holiday_date,name,is_holiday')
         .gte('holiday_date', today)
         .lte('holiday_date', holidayRangeEnd),
+      supabase
+        .from('app_settings')
+        .select('value_json')
+        .eq('key', EXCLUDED_USER_IDS_SETTING_KEY)
+        .maybeSingle(),
     ]);
 
     const { data: previous, error: previousError } = previousResult;
@@ -91,6 +97,7 @@ export async function GET(req: NextRequest) {
     if (overridesResult.error && !isMissingHolidayOverridesTableError(overridesResult.error)) {
       throw new Error(overridesResult.error.message);
     }
+    if (excludedResult.error) throw new Error(excludedResult.error.message);
 
     const overrides = overridesResult.error
       ? []
@@ -121,13 +128,16 @@ export async function GET(req: NextRequest) {
         .from('support_center_calendar_events')
         .select('id,title,start_date,description,recurs_annually,birthday_calendar_type,birthday_is_intercalation')
         .eq('category', 'birthday'),
-      supabase.from('profiles').select('email,display_name,resigned_at'),
+      supabase.from('profiles').select('user_id,email,display_name,resigned_at'),
     ]);
     if (eventsResult.error) throw new Error(eventsResult.error.message);
     if (profilesResult.error) throw new Error(profilesResult.error.message);
 
     const events = (eventsResult.data ?? []) as BirthdayEvent[];
-    const profiles = (profilesResult.data ?? []) as BirthdayProfile[];
+    const excludedRaw = (excludedResult.data as NotificationSetting | null)?.value_json;
+    const excludedUserIds = new Set(Array.isArray(excludedRaw) ? excludedRaw.map(String) : []);
+    const profiles = ((profilesResult.data ?? []) as (BirthdayProfile & { user_id: string })[])
+      .filter((profile) => !excludedUserIds.has(profile.user_id));
     const groups = pendingDates.reduce<BirthdayNoticeGroup[]>((rows, date) => {
       const names = birthdayNamesForDate(events, profiles, date);
       if (names.length > 0) rows.push({ date, names });

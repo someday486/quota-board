@@ -22,6 +22,7 @@ type PeopleRow = {
   birthday_date: string | null;
   birthday_calendar_type: BirthdayCalendarType;
   birthday_is_intercalation: boolean;
+  birthday_notice_enabled: boolean;
   invalid_call_count: number | null;
   participation_restricted_until: string | null;
   participation_restriction_note: string | null;
@@ -43,6 +44,7 @@ type EditState = {
   birthdayDate: string;
   birthdayCalendarType: BirthdayCalendarType;
   birthdayIsIntercalation: boolean;
+  birthdayNoticeEnabled: boolean;
 };
 
 type CreateState = {
@@ -218,6 +220,7 @@ export default function AdminPeoplePage() {
         birthdayDate: r.birthday_date ?? '',
         birthdayCalendarType: r.birthday_calendar_type ?? 'solar',
         birthdayIsIntercalation: Boolean(r.birthday_is_intercalation),
+        birthdayNoticeEnabled: r.birthday_notice_enabled !== false,
       };
     }
     setEdits(next);
@@ -355,6 +358,7 @@ export default function AdminPeoplePage() {
         birthday_date: edit.birthdayDate || null,
         birthday_calendar_type: edit.birthdayCalendarType,
         birthday_is_intercalation: edit.birthdayIsIntercalation,
+        birthday_notice_enabled: edit.birthdayNoticeEnabled,
       }),
     });
     setBusyUserId(null);
@@ -678,7 +682,7 @@ export default function AdminPeoplePage() {
           {successMsg && <div style={successBox}>{successMsg}</div>}
 
           <div style={{ marginTop: 12, overflowX: 'auto' }}>
-            <table style={{ width: '100%', minWidth: 1920, borderCollapse: 'collapse' }}>
+            <table style={{ width: '100%', minWidth: 2020, borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid #e5e7eb', background: '#f8fafc' }}>
                   <th style={thCell}>이름</th>
@@ -691,6 +695,7 @@ export default function AdminPeoplePage() {
                   <th style={thCell}>퇴사 메모</th>
                   <th style={thCell}>생일</th>
                   <th style={thCell}>생일 기준</th>
+                  <th style={thCell}>생일 공지</th>
                   <th style={thCell}>무효콜 누적</th>
                   <th style={thCell}>규정 제재</th>
                   <th style={thCell}>참여 제한 종료</th>
@@ -710,6 +715,7 @@ export default function AdminPeoplePage() {
                     birthdayDate: '',
                     birthdayCalendarType: 'solar' as BirthdayCalendarType,
                     birthdayIsIntercalation: false,
+                    birthdayNoticeEnabled: true,
                     resignedAt: '',
                     resignationNote: '',
                   };
@@ -822,6 +828,22 @@ export default function AdminPeoplePage() {
                         </div>
                       </td>
                       <td style={tdCell}>
+                        <label style={{ ...checkWrap, border: 0, padding: '0 4px' }}>
+                          <input
+                            type="checkbox"
+                            checked={edit.birthdayNoticeEnabled}
+                            disabled={resigned}
+                            onChange={(e) =>
+                              setEdits((prev) => ({
+                                ...prev,
+                                [r.user_id]: { ...edit, birthdayNoticeEnabled: e.target.checked },
+                              }))
+                            }
+                          />
+                          {edit.birthdayNoticeEnabled ? '공지' : '제외'}
+                        </label>
+                      </td>
+                      <td style={tdCell}>
                         <input
                           type="number"
                           min={0}
@@ -921,7 +943,7 @@ export default function AdminPeoplePage() {
 
                 {managedRows.length === 0 && (
                   <tr>
-                    <td colSpan={17} style={{ textAlign: 'center', padding: 18, color: '#6b7280' }}>
+                    <td colSpan={18} style={{ textAlign: 'center', padding: 18, color: '#6b7280' }}>
                       표시할 인원이 없습니다.
                     </td>
                   </tr>
