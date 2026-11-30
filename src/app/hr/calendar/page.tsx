@@ -16,6 +16,7 @@ import {
   type HolidayOverrideRow,
 } from '@/lib/leaveHolidays';
 import { supabase } from '@/lib/supabase';
+import { currentLeaveWeek, isLeaveExportPeriod, MAX_LEAVE_EXPORT_DAYS } from '@/lib/leaveExportPeriod';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 type LeaveType = 'annual' | 'half_am' | 'half_pm';
@@ -63,9 +64,9 @@ type AdminUserRow = {
   is_admin?: boolean | null;
 };
 
-type WeeklyRow = {
+type LeaveListRow = {
   id: string;
-  display_name: string;
+  display_name: string | null;
   leave_type: LeaveType;
   start_date: string;
   end_date: string;
@@ -315,50 +316,11 @@ function yearRangeFor(date = new Date()) {
   return { start: `${y}-01-01`, end: `${y}-12-31` };
 }
 
-// ISO week key (이번 주 자동 선택용)
-function getISOWeekKey(d = new Date()) {
-  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-  const dayNum = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
-
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  const weekNo = Math.ceil((((date.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-
-  return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
-}
-
-function getISOWeekOptions(year: number) {
-  const weeks: string[] = [];
-  for (let w = 1; w <= 53; w++) weeks.push(`${year}-W${String(w).padStart(2, '0')}`);
-  return weeks;
-}
-
-// --- 주차 라벨: 2026년 6주차(2/1~7) ---
-function isoWeekStartEnd(isoYear: number, isoWeek: number) {
-  // ISO week 기준 월요일~일요일 범위 계산 (UTC 기반)
-  const simple = new Date(Date.UTC(isoYear, 0, 1 + (isoWeek - 1) * 7));
-  const dow = simple.getUTCDay() || 7; // 1..7 (Mon..Sun)
-  const monday = new Date(simple);
-  monday.setUTCDate(simple.getUTCDate() - dow + 1);
-  const sunday = new Date(monday);
-  sunday.setUTCDate(monday.getUTCDate() + 6);
-
-  const m1 = monday.getUTCMonth() + 1;
-  const d1 = monday.getUTCDate();
-  const m2 = sunday.getUTCMonth() + 1;
-  const d2 = sunday.getUTCDate();
-
-  return { m1, d1, m2, d2 };
-}
-
-function weekKeyToKoreanLabelWithRange(key: string) {
-  const [y, w] = key.split('-W');
-  const year = Number(y);
-  const week = Number(w);
-  if (!year || !week) return key;
-
-  const { m1, d1, m2, d2 } = isoWeekStartEnd(year, week);
-  return `${year}년 ${week}주차(${m1}/${d1}~${m2}/${d2})`;
+async function getAccessToken() {
+  const { data } = await supabase.auth.getSession();
+  if (data.session?.access_token) return data.session.access_token;
+  const refreshed = await supabase.auth.refreshSession();
+  return refreshed.data.session?.access_token ?? null;
 }
 
 // ---------- Page ----------
@@ -414,10 +376,15 @@ export default function Page() {
   // admin dashboard
   const [adminBalances, setAdminBalances] = useState<AdminBalanceRow[]>([]);
   const [adminUsers, setAdminUsers] = useState<AdminUserRow[]>([]);
-  const [weekKey, setWeekKey] = useState<string>(''); // e.g. 2026-W06
-  const [weeklyRows, setWeeklyRows] = useState<WeeklyRow[]>([]);
-  const [weekYear, setWeekYear] = useState<number>(new Date().getFullYear()); // 옵션 년도
-  const weekOptions = useMemo(() => getISOWeekOptions(weekYear), [weekYear]);
+  const [leavePeriod, setLeavePeriod] = useState(() => currentLeaveWeek());
+  const [leaveListVersion, refreshLeaveList] = useState(0);
+  const [leaveList, setLeaveList] = useState<{ key: string; rows: LeaveListRow[]; error?: string } | null>(null);
+  const [downloading, setDownloading] = useState<'csv' | 'pdf' | null>(null);
+  const [downloadError, setDownloadError] = useState('');
+  const leavePeriodValid = isLeaveExportPeriod(leavePeriod.start, leavePeriod.end);
+  const leaveQuery = new URLSearchParams(leavePeriod).toString();
+  const leaveListKey = `${leaveQuery}:${leaveListVersion}`;
+  const currentLeaveList = leaveList?.key === leaveListKey ? leaveList : null;
   const monthHolidayEntries = useMemo(
     () => getHolidayEntriesBetween(monthStart, monthEnd, monthHolidayOverrides),
     [monthEnd, monthHolidayOverrides, monthStart]
@@ -699,27 +666,6 @@ export default function Page() {
     setAdminUsers((data ?? []) as AdminUserRow[]);
   }
 
-  async function fetchWeeklyLeaves(key: string) {
-    const [y, w] = key.split('-W');
-    const iso_year = Number(y);
-    const iso_week = Number(w);
-
-    const { data, error } = await supabase
-      .from('v_leave_weekly_admin')
-      .select('id,display_name,leave_type,start_date,end_date,days_count,reason,iso_year,iso_week')
-      .eq('iso_year', iso_year)
-      .eq('iso_week', iso_week)
-      .order('display_name', { ascending: true });
-
-    if (error) {
-      console.error(error);
-      setWeeklyRows([]);
-      return;
-    }
-
-    setWeeklyRows((data ?? []) as WeeklyRow[]);
-  }
-
   async function refreshAll() {
     if (monthStart && monthEnd) await fetchCalendarData(monthStart, monthEnd);
 
@@ -735,7 +681,7 @@ export default function Page() {
     if (isAdmin) {
       await fetchAdminBalances();
       await fetchAdminUsers();
-      if (weekKey) await fetchWeeklyLeaves(weekKey);
+      refreshLeaveList((value) => value + 1);
     }
   }
 
@@ -750,19 +696,30 @@ export default function Page() {
     setCalendarClickMode('leave');
   }, [isAdmin]);
 
-  // 관리자: 이번 주 자동 선택
   useEffect(() => {
-    if (!isAdmin) return;
-    const thisWeek = getISOWeekKey();
-    setWeekKey(thisWeek);
-    setWeekYear(Number(thisWeek.split('-W')[0]));
-  }, [isAdmin]);
-
-  // weekKey 변경 시 주간 리스트 조회
-  useEffect(() => {
-    if (!isAdmin || !weekKey) return;
-    fetchWeeklyLeaves(weekKey);
-  }, [isAdmin, weekKey]);
+    if (!isAdmin || !leavePeriodValid) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      try {
+        const token = await getAccessToken();
+        if (!token) throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.');
+        const response = await fetch(`/api/hr/leave-list?${leaveQuery}`, {
+          headers: { authorization: `Bearer ${token}` },
+          signal,
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? '휴가 신청 목록을 불러오지 못했습니다.');
+        if (!signal.aborted) setLeaveList({ key: leaveListKey, rows: data.rows });
+      } catch (error) {
+        if (!signal.aborted) {
+          setLeaveList({ key: leaveListKey, rows: [], error: error instanceof Error ? error.message : '목록 조회 실패' });
+        }
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [isAdmin, leaveListKey, leavePeriodValid, leaveQuery]);
 
   useEffect(() => {
     if (!reqOpen || !reqStart || !reqEnd) {
@@ -1178,53 +1135,34 @@ export default function Page() {
     await refreshAll();
   }
 
-  async function getAccessToken() {
-    const { data } = await supabase.auth.getSession();
-    let token = data.session?.access_token;
+  async function downloadLeaveFile(format: 'csv' | 'pdf') {
+    if (!leavePeriodValid || downloading) return;
+    setDownloading(format);
+    setDownloadError('');
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.');
+      const res = await fetch(`/api/hr/weekly-${format}?${leaveQuery}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error ?? `다운로드에 실패했습니다. (${res.status})`);
+      }
 
-    if (!token) {
-      const refreshed = await supabase.auth.refreshSession();
-      token = refreshed.data.session?.access_token ?? undefined;
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `leave_${leavePeriod.start}_${leavePeriod.end}.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : '다운로드에 실패했습니다.');
+    } finally {
+      setDownloading(null);
     }
-
-    return token ?? null;
-  }
-
-  async function downloadWeeklyCsv() {
-    if (!weekKey) {
-      alert('주차를 먼저 선택해 주세요.');
-      return;
-    }
-
-    const token = await getAccessToken();
-    if (!token) {
-      alert('로그인이 만료되었습니다. 다시 로그인해 주세요.');
-      return;
-    }
-
-    const res = await fetch(`/api/hr/weekly-csv?week=${encodeURIComponent(weekKey)}`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-
-    // 인증 오류가 나면 상태/응답 본문을 함께 보여 준다.
-    if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      alert(`다운로드 실패 (${res.status})
-${txt}`);
-      return;
-    }
-
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `weekly_leave_${weekKey}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-
-    window.URL.revokeObjectURL(url);
   }
 
 
@@ -1642,7 +1580,6 @@ ${txt}`);
           </section>
         )}
 
-        {/* Admin-only: weekly list + PDF download */}
         {isAdmin && (
           <section style={{ ...card, overflow: 'hidden' }}>
             <header
@@ -1658,76 +1595,48 @@ ${txt}`);
               }}
             >
               <div>
-                <div style={{ fontSize: 19, fontWeight: 900 }}>주간 연차 사용 현황</div>
-                <div style={{ fontSize: 14, color: '#6b7280', marginTop: 4 }}>
-                  선택한 주에 사용된 휴가 내역 · {weekKey ? weekKeyToKoreanLabelWithRange(weekKey) : ''}
-                </div>
+                <div style={{ fontSize: 19, fontWeight: 900 }}>휴가 신청 목록</div>
               </div>
 
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', width: isMobile ? '100%' : 'auto' }}>
-                <select
-                  value={weekYear}
-                  onChange={(e) => setWeekYear(Number(e.target.value))}
-                  style={{
-                    height: 44,
-                    width: isMobile ? '100%' : 'auto',
-                    borderRadius: 12,
-                    border: '1px solid #d1d5db',
-                    padding: '0 12px',
-                    fontSize: 15,
-                    fontWeight: 800,
-                    background: '#f9fafb',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map((y) => (
-                    <option key={y} value={y}>
-                      {y}년
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={weekKey}
-                  onChange={(e) => setWeekKey(e.target.value)}
-                  style={{
-                    height: 44,
-                    minWidth: isMobile ? 0 : 260,
-                    width: isMobile ? '100%' : 'auto',
-                    borderRadius: 12,
-                    border: '1px solid #d1d5db',
-                    padding: '0 14px',
-                    fontSize: 15,
-                    fontWeight: 800,
-                    background: '#f9fafb',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {weekOptions.map((w) => (
-                    <option key={w} value={w}>
-                      {weekKeyToKoreanLabelWithRange(w)}
-                    </option>
-                  ))}
-                </select>
-
-                {/* ✅ PDF 버튼 비활성화 */}
-                <button
-                  onClick={downloadWeeklyCsv}
-                  style={{
-                    height: 44,
-                    borderRadius: 12,
-                    padding: '0 14px',
-                    border: '1px solid #d1d5db',
-                    background: '#f3f4f6',
-                    color: '#9ca3af',
-                    fontWeight: 900,
-                    width: isMobile ? '100%' : 'auto',
-                  }}
-                >
-                  주간 신청 명단 CSV 다운로드
-                </button>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+                {(['start', 'end'] as const).map((field) => (
+                  <label key={field} style={{ display: 'grid', gap: 4, flex: isMobile ? '1 1 130px' : undefined, fontSize: 13, fontWeight: 700 }}>
+                    {field === 'start' ? '시작일' : '종료일'}
+                    <input
+                      type="date"
+                      value={leavePeriod[field]}
+                      disabled={downloading !== null}
+                      onChange={(event) => {
+                        setDownloadError('');
+                        setLeavePeriod({ ...leavePeriod, [field]: event.target.value });
+                      }}
+                      style={{ boxSizing: 'border-box', minWidth: 0, height: 40, border: '1px solid #d1d5db', borderRadius: 8, padding: '0 8px' }}
+                    />
+                  </label>
+                ))}
+                {(['csv', 'pdf'] as const).map((format) => {
+                  const disabled = downloading !== null || !leavePeriodValid || !currentLeaveList || Boolean(currentLeaveList.error)
+                    || (format === 'pdf' && currentLeaveList.rows.length === 0);
+                  return (
+                    <button
+                      key={format}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => void downloadLeaveFile(format)}
+                      style={{
+                        height: 40, borderRadius: 8, padding: '0 12px', border: '1px solid #d1d5db', fontWeight: 800,
+                        flex: isMobile ? '1 1 130px' : undefined, cursor: disabled ? 'default' : 'pointer',
+                        background: !disabled && format === 'pdf' ? '#111827' : '#fff',
+                        color: disabled ? '#6b7280' : format === 'pdf' ? '#fff' : '#111827',
+                      }}
+                    >
+                      {downloading === format ? '준비 중...' : format === 'csv' ? '목록 CSV 다운로드' : '신청서 PDF 다운로드'}
+                    </button>
+                  );
+                })}
               </div>
             </header>
+            {downloadError && <p role="alert" style={{ margin: '12px 16px', color: '#991b1b' }}>{downloadError}</p>}
 
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', fontSize: isMobile ? 14 : 15 }}>
@@ -1741,14 +1650,18 @@ ${txt}`);
                   </tr>
                 </thead>
                 <tbody>
-                  {weeklyRows.length === 0 ? (
+                  {!currentLeaveList?.rows.length || !leavePeriodValid ? (
                     <tr>
                       <td colSpan={5} style={{ padding: 18, color: '#6b7280', textAlign: 'center' }}>
-                        해당 주에 사용된 연차가 없습니다.
+                        {!leavePeriodValid
+                          ? `시작일과 종료일을 확인해 주세요. 최대 ${MAX_LEAVE_EXPORT_DAYS}일까지 조회할 수 있습니다.`
+                          : currentLeaveList
+                            ? currentLeaveList.error ?? '선택 기간에 휴가 신청이 없습니다.'
+                            : '휴가 신청 목록을 불러오는 중...'}
                       </td>
                     </tr>
                   ) : (
-                    weeklyRows.map((r) => (
+                    currentLeaveList.rows.map((r) => (
                       <tr key={r.id} style={{ borderTop: '1px solid #e5e7eb' }}>
                         <td style={{ padding: '14px 16px', fontWeight: 900 }}>{r.display_name}</td>
                         <td style={{ padding: '14px 16px' }}>{labelOf(r.leave_type)}</td>
