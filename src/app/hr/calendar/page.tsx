@@ -16,7 +16,7 @@ import {
   type HolidayOverrideRow,
 } from '@/lib/leaveHolidays';
 import { supabase } from '@/lib/supabase';
-import { currentLeaveWeek, isLeaveExportPeriod, MAX_LEAVE_EXPORT_DAYS } from '@/lib/leaveExportPeriod';
+import { currentLeaveWeek, isLeaveExportPeriod, LEAVE_EXPORT_CSV_FILENAME, MAX_LEAVE_EXPORT_DAYS } from '@/lib/leaveExportPeriod';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 type LeaveType = 'annual' | 'half_am' | 'half_pm';
@@ -379,12 +379,13 @@ export default function Page() {
   const [leavePeriod, setLeavePeriod] = useState(() => currentLeaveWeek());
   const [leaveListVersion, refreshLeaveList] = useState(0);
   const [leaveList, setLeaveList] = useState<{ key: string; rows: LeaveListRow[]; error?: string } | null>(null);
-  const [downloading, setDownloading] = useState<'csv' | 'pdf' | null>(null);
+  const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
   const leavePeriodValid = isLeaveExportPeriod(leavePeriod.start, leavePeriod.end);
   const leaveQuery = new URLSearchParams(leavePeriod).toString();
   const leaveListKey = `${leaveQuery}:${leaveListVersion}`;
   const currentLeaveList = leaveList?.key === leaveListKey ? leaveList : null;
+  const canDownloadLeaveCsv = leavePeriodValid && currentLeaveList !== null && !currentLeaveList.error && !downloading;
   const monthHolidayEntries = useMemo(
     () => getHolidayEntriesBetween(monthStart, monthEnd, monthHolidayOverrides),
     [monthEnd, monthHolidayOverrides, monthStart]
@@ -1135,14 +1136,14 @@ export default function Page() {
     await refreshAll();
   }
 
-  async function downloadLeaveFile(format: 'csv' | 'pdf') {
-    if (!leavePeriodValid || downloading) return;
-    setDownloading(format);
+  async function downloadLeaveCsv() {
+    if (!canDownloadLeaveCsv) return;
+    setDownloading(true);
     setDownloadError('');
     try {
       const token = await getAccessToken();
       if (!token) throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.');
-      const res = await fetch(`/api/hr/weekly-${format}?${leaveQuery}`, {
+      const res = await fetch(`/api/hr/weekly-csv?${leaveQuery}`, {
         headers: { authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
@@ -1153,7 +1154,7 @@ export default function Page() {
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');
       a.href = url;
-      a.download = `leave_${leavePeriod.start}_${leavePeriod.end}.${format}`;
+      a.download = LEAVE_EXPORT_CSV_FILENAME;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1161,7 +1162,7 @@ export default function Page() {
     } catch (error) {
       setDownloadError(error instanceof Error ? error.message : '다운로드에 실패했습니다.');
     } finally {
-      setDownloading(null);
+      setDownloading(false);
     }
   }
 
@@ -1605,7 +1606,7 @@ export default function Page() {
                     <input
                       type="date"
                       value={leavePeriod[field]}
-                      disabled={downloading !== null}
+                      disabled={downloading}
                       onChange={(event) => {
                         setDownloadError('');
                         setLeavePeriod({ ...leavePeriod, [field]: event.target.value });
@@ -1614,26 +1615,19 @@ export default function Page() {
                     />
                   </label>
                 ))}
-                {(['csv', 'pdf'] as const).map((format) => {
-                  const disabled = downloading !== null || !leavePeriodValid || !currentLeaveList || Boolean(currentLeaveList.error)
-                    || (format === 'pdf' && currentLeaveList.rows.length === 0);
-                  return (
-                    <button
-                      key={format}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => void downloadLeaveFile(format)}
-                      style={{
-                        height: 40, borderRadius: 8, padding: '0 12px', border: '1px solid #d1d5db', fontWeight: 800,
-                        flex: isMobile ? '1 1 130px' : undefined, cursor: disabled ? 'default' : 'pointer',
-                        background: !disabled && format === 'pdf' ? '#111827' : '#fff',
-                        color: disabled ? '#6b7280' : format === 'pdf' ? '#fff' : '#111827',
-                      }}
-                    >
-                      {downloading === format ? '준비 중...' : format === 'csv' ? '목록 CSV 다운로드' : '신청서 PDF 다운로드'}
-                    </button>
-                  );
-                })}
+                <button
+                  type="button"
+                  disabled={!canDownloadLeaveCsv}
+                  onClick={() => void downloadLeaveCsv()}
+                  style={{
+                    height: 40, borderRadius: 8, padding: '0 12px', border: '1px solid #d1d5db', fontWeight: 800,
+                    flex: isMobile ? '1 1 130px' : undefined, cursor: canDownloadLeaveCsv ? 'pointer' : 'default',
+                    background: canDownloadLeaveCsv ? '#111827' : '#fff',
+                    color: canDownloadLeaveCsv ? '#fff' : '#6b7280',
+                  }}
+                >
+                  {downloading ? '준비 중...' : '목록 CSV 다운로드'}
+                </button>
               </div>
             </header>
             {downloadError && <p role="alert" style={{ margin: '12px 16px', color: '#991b1b' }}>{downloadError}</p>}

@@ -1,4 +1,4 @@
-import { seoulLeaveDate } from '@/lib/leaveExportPeriod';
+import { LEAVE_EXPORT_CSV_FILENAME, seoulLeaveDate } from '@/lib/leaveExportPeriod';
 import { getLeaveExportEmails, leaveAttachmentHeaders, leaveExportError, loadLeaveExport } from '@/lib/server/leaveExports';
 
 function csvEscape(value: string) {
@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   try {
     const result = await loadLeaveExport(req, 'csv');
     if (result instanceof Response) return result;
-    const { admin, rows, filename } = result;
+    const { admin, rows } = result;
     const emails = await getLeaveExportEmails(admin, rows);
     const lines = rows.map((row) => [
       row.display_name ?? '',
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
     ].map(csvEscape).join(','));
 
     return new Response(['\ufeffname,email,leave_type,start_date,end_date,submitted_at', ...lines, ''].join('\n'), {
-      headers: leaveAttachmentHeaders(`${filename}.csv`, 'text/csv; charset=utf-8'),
+      headers: leaveAttachmentHeaders(LEAVE_EXPORT_CSV_FILENAME, 'text/csv; charset=utf-8'),
     });
   } catch (error) {
     console.error('[leave-csv]', error);

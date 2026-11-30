@@ -1,4 +1,5 @@
 export const MAX_LEAVE_EXPORT_DAYS = 366;
+export const LEAVE_EXPORT_CSV_FILENAME = 'weekly.csv';
 const DAY_MS = 86_400_000;
 
 export function seoulLeaveDate(date: Date) {

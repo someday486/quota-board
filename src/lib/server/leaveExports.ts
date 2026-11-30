@@ -39,7 +39,7 @@ async function authorize(req: Request) {
   return admin;
 }
 
-export async function loadLeaveExport(req: Request, format: 'list' | 'csv' | 'pdf') {
+export async function loadLeaveExport(req: Request, format: 'list' | 'csv') {
   const admin = await authorize(req);
   if (admin instanceof Response) return admin;
 
@@ -67,13 +67,10 @@ export async function loadLeaveExport(req: Request, format: 'list' | 'csv' | 'pd
       .range(offset, offset + pageSize - 1);
     if (error) throw error;
     rows.push(...(data as unknown as LeaveExportRow[]));
-    if (format === 'pdf' && rows.length > pageSize) {
-      return leaveExportError('신청서가 250건을 넘습니다. 기간을 나누어 내려받아 주세요.', 413);
-    }
     if (data.length < pageSize) break;
   }
 
-  return { admin, rows, filename: legacyWeek ? `weekly_leave_${week}` : `leave_${start}_${end}` };
+  return { admin, rows };
 }
 
 export async function getLeaveExportEmails(
