@@ -8,9 +8,9 @@
 .field { display: grid; gap: 4px; min-width: 0; font-size: 14px; font-weight: 700; }
 .field input { width: 100%; min-width: 0; height: 42px; box-sizing: border-box; padding: 0 10px; border: 1px solid #9ca3af; border-radius: 8px; color: #111827; background: #fff; font: inherit; }
 .optionRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
-.photoField { display: grid; gap: 8px; min-width: 0; padding: 10px 0; border-top: 1px solid #d1d5db; }
-.photoHeader { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
-.photoField p, .photoHeader .meta { margin: 0; }
+.optionEditor { display: grid; gap: 8px; min-width: 0; padding: 10px 0; border-top: 1px solid #d1d5db; }
+.optionEditor p { margin: 0; }
+.optionPreview { display: block; max-width: 100%; max-height: 160px; border-radius: 8px; }
 .section button { min-height: 40px; box-sizing: border-box; padding: 0 12px; border: 1px solid #9ca3af; border-radius: 8px; background: #fff; color: #111827; font: inherit; font-weight: 700; cursor: pointer; }
 .section button:disabled, .form:has(fieldset:disabled) button { opacity: .55; cursor: default; }
 .section button.primary { border-color: #1d4ed8; background: #1d4ed8; color: #fff; }
@@ -24,7 +24,8 @@
 .closed, .meta { color: #4b5563; }
 .meta { margin: 5px 0 10px; font-size: 13px; }
 .results { display: grid; gap: 5px; padding: 0; list-style: none; }
-.results li { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid #e5e7eb; padding: 6px 0 0; overflow-wrap: anywhere; }
+.results li { min-width: 0; border-top: 1px solid #e5e7eb; padding: 6px 0 0; overflow-wrap: anywhere; }
+.resultLine { display: flex; justify-content: space-between; gap: 12px; }
 .results strong { flex: none; }
 .error { color: #991b1b; }
 .notice { color: #166534; }

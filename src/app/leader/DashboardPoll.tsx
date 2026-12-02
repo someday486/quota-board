@@ -5,7 +5,7 @@ import DashboardPollImage from '@/components/DashboardPollImage';
 import { supabase } from '@/lib/supabase';
 import styles from './DashboardPoll.module.css';
 
-type Poll = { id: string; question: string; options: string[]; image_path?: string | null };
+type Poll = { id: string; question: string; options: string[]; image_path?: string | null; option_image_paths?: (string | null)[] | null };
 
 const POLL_TOPIC = 'dashboard-polls';
 
@@ -27,9 +27,10 @@ export default function DashboardPoll() {
       reading = true;
       try {
         const args = { p_skipped_poll_ids: [...skipped] };
-        let { data, error } = await supabase.rpc('get_pending_dashboard_poll_with_image', args).abortSignal(controller.signal);
-        if (!controller.signal.aborted && error?.code === 'PGRST202') {
-          ({ data, error } = await supabase.rpc('get_pending_dashboard_poll', args).abortSignal(controller.signal));
+        let { data, error } = await supabase.rpc('get_pending_dashboard_poll_with_option_images', args).abortSignal(controller.signal);
+        for (const name of ['get_pending_dashboard_poll_with_image', 'get_pending_dashboard_poll']) {
+          if (controller.signal.aborted || error?.code !== 'PGRST202') break;
+          ({ data, error } = await supabase.rpc(name, args).abortSignal(controller.signal));
         }
         if (controller.signal.aborted || error || !Array.isArray(data)) return;
         const pending = (data[0] as Poll | undefined) ?? null;
@@ -96,6 +97,7 @@ function PollDialog({ poll, onDismiss }: { poll: Poll; onDismiss: (showNext?: bo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
+  const hasOptionPhotos = poll.option_image_paths?.some(Boolean);
 
   useLayoutEffect(() => {
     const modal = dialog.current;
@@ -135,7 +137,7 @@ function PollDialog({ poll, onDismiss }: { poll: Poll; onDismiss: (showNext?: bo
   return (
     <dialog
       ref={dialog}
-      className={styles.dialog}
+      className={hasOptionPhotos ? `${styles.dialog} ${styles.comparisonDialog}` : styles.dialog}
       aria-labelledby="dashboard-poll-question"
       onCancel={(event) => {
         event.preventDefault();
@@ -146,13 +148,19 @@ function PollDialog({ poll, onDismiss }: { poll: Poll; onDismiss: (showNext?: bo
         <p className={styles.label}>투표</p>
         <h2 id="dashboard-poll-question">{poll.question}</h2>
         {poll.image_path && <DashboardPollImage key={poll.image_path} path={poll.image_path} />}
-        <fieldset className={styles.choices} aria-label="투표 선택지" disabled={busy}>
-          {poll.options.map((label, index) => (
-            <label className={styles.option} key={label}>
-              <input type="radio" name="dashboard-poll-option" checked={choice === index} onChange={() => setChoice(index)} />
-              <span>{label}</span>
-            </label>
-          ))}
+        <fieldset className={hasOptionPhotos ? `${styles.choices} ${styles.comparison}` : styles.choices} aria-label="투표 선택지" disabled={busy}>
+          {poll.options.map((label, index) => {
+            const path = poll.option_image_paths?.[index];
+            return (
+              <div className={styles.optionCard} key={label}>
+                <label className={styles.option}>
+                  <input type="radio" name="dashboard-poll-option" checked={choice === index} onChange={() => setChoice(index)} />
+                  <span>{label}</span>
+                </label>
+                {path && <DashboardPollImage key={path} path={path} alt={`${label} 사진`} />}
+              </div>
+            );
+          })}
         </fieldset>
         {error && <p className={styles.error} role="alert">{error}</p>}
         <div className={styles.actions}>
