@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import DashboardPollImage from '@/components/DashboardPollImage';
 import { supabase } from '@/lib/supabase';
 import styles from './DashboardPoll.module.css';
 
-type Poll = { id: string; question: string; options: string[] };
+type Poll = { id: string; question: string; options: string[]; image_path?: string | null };
 
 const POLL_TOPIC = 'dashboard-polls';
 
@@ -25,9 +26,11 @@ export default function DashboardPoll() {
       if (controller.signal.aborted || document.visibilityState !== 'visible') return;
       reading = true;
       try {
-        const { data, error } = await supabase.rpc('get_pending_dashboard_poll', {
-          p_skipped_poll_ids: [...skipped],
-        }).abortSignal(controller.signal);
+        const args = { p_skipped_poll_ids: [...skipped] };
+        let { data, error } = await supabase.rpc('get_pending_dashboard_poll_with_image', args).abortSignal(controller.signal);
+        if (!controller.signal.aborted && error?.code === 'PGRST202') {
+          ({ data, error } = await supabase.rpc('get_pending_dashboard_poll', args).abortSignal(controller.signal));
+        }
         if (controller.signal.aborted || error || !Array.isArray(data)) return;
         const pending = (data[0] as Poll | undefined) ?? null;
         // A read started before a dismissal must not bring that poll back.
@@ -142,6 +145,7 @@ function PollDialog({ poll, onDismiss }: { poll: Poll; onDismiss: (showNext?: bo
       <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <p className={styles.label}>투표</p>
         <h2 id="dashboard-poll-question">{poll.question}</h2>
+        {poll.image_path && <DashboardPollImage key={poll.image_path} path={poll.image_path} />}
         <fieldset className={styles.choices} aria-label="투표 선택지" disabled={busy}>
           {poll.options.map((label, index) => (
             <label className={styles.option} key={label}>

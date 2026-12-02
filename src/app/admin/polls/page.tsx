@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import DashboardPollImage, { DashboardPollImagePreview } from '@/components/DashboardPollImage';
+import { POLL_IMAGE_ACCEPT, POLL_IMAGE_BUCKET, prepareDashboardPollImage } from '@/lib/dashboardPollImage';
 import { supabase } from '@/lib/supabase';
 import AdminHeader from '../_components/AdminHeader';
 import styles from './page.module.css';
@@ -13,7 +15,10 @@ type AdminPoll = {
   counts: number[];
   created_at: string;
   closed_at: string | null;
+  image_path?: string | null;
 };
+
+type DraftPhoto = { blob: Blob; src: string };
 
 function pollError(code: string, fallback: string) {
   if (code === 'PGRST202') return '투표 기능의 Supabase 마이그레이션을 먼저 적용해 주세요.';
@@ -22,8 +27,11 @@ function pollError(code: string, fallback: string) {
 }
 
 async function listPolls(signal?: AbortSignal) {
-  const query = supabase.rpc('admin_list_dashboard_polls');
-  return signal ? await query.abortSignal(signal) : await query;
+  const query = supabase.rpc('admin_list_dashboard_polls_with_images');
+  const result = await (signal ? query.abortSignal(signal) : query);
+  if (result.error?.code !== 'PGRST202' || signal?.aborted) return result;
+  const fallback = supabase.rpc('admin_list_dashboard_polls');
+  return await (signal ? fallback.abortSignal(signal) : fallback);
 }
 
 const koreanDate = new Intl.DateTimeFormat('ko-KR', {
@@ -41,6 +49,50 @@ export default function AdminPollsPage() {
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [photo, setPhoto] = useState<DraftPhoto | null>(null);
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [previewPoll, setPreviewPoll] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const photoAttempt = useRef(0);
+
+  async function choosePhoto(file: File) {
+    const attempt = ++photoAttempt.current;
+    setPreparingPhoto(true);
+    setPhotoError('');
+    try {
+      const blob = await prepareDashboardPollImage(file);
+      if (photoAttempt.current === attempt) setPhoto({ blob, src: URL.createObjectURL(blob) });
+    } catch (err) {
+      if (photoAttempt.current === attempt) {
+        setPhotoError(err instanceof Error ? err.message : '사진을 처리하지 못했습니다.');
+      }
+    } finally {
+      if (photoAttempt.current === attempt) setPreparingPhoto(false);
+    }
+  }
+
+  const pastePhoto = useEffectEvent((event: ClipboardEvent) => {
+    if (!canManage || busy) return;
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
+    const file = Array.from(clipboard.items).find((item) => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
+      ?? Array.from(clipboard.files).find((item) => item.type.startsWith('image/'));
+    if (!file) return;
+    event.preventDefault();
+    void choosePhoto(file);
+  });
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => pastePhoto(event);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('paste', onPaste);
+      photoAttempt.current += 1;
+    };
+  }, []);
+
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.src); }, [photo]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -96,20 +148,48 @@ export default function AdminPollsPage() {
 
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage) return;
+    if (!canManage || preparingPhoto) return;
     void run(async () => {
       const labels = options.map((label) => label.trim());
       if (!question.trim() || labels.some((label) => !label) || new Set(labels.map((label) => label.toLowerCase())).size !== labels.length) {
         setError('질문과 모든 선택지를 입력하고, 같은 선택지는 하나만 남겨 주세요.');
         return;
       }
-      const { error } = await supabase.rpc('admin_create_dashboard_poll', { p_question: question, p_options: labels });
-      if (error) {
-        setError(pollError(error.code, '투표를 등록하지 못했습니다.'));
-        return;
+      const bucket = supabase.storage.from(POLL_IMAGE_BUCKET);
+      const args = { p_question: question, p_options: labels };
+      let uploadedPath: string | null = null;
+      let created = false;
+      try {
+        if (photo) {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (!session) {
+            setError('로그인 상태를 확인한 뒤 다시 시도해 주세요.');
+            return;
+          }
+          const path = `${session.user.id}/${crypto.randomUUID()}.webp`;
+          const { error: uploadError } = await bucket.upload(path, photo.blob, { contentType: 'image/webp' });
+          if (uploadError) {
+            setError('사진을 업로드하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+            return;
+          }
+          uploadedPath = path;
+        }
+        const { error } = await supabase.rpc('admin_create_dashboard_poll', uploadedPath ? { ...args, p_image_path: uploadedPath } : args);
+        if (error) {
+          setError(pollError(error.code, '투표를 등록하지 못했습니다.'));
+          return;
+        }
+        created = true;
+      } finally {
+        if (!created && uploadedPath) {
+          // Storage refuses to remove a file already attached by a successful commit.
+          void bucket.remove([uploadedPath]).catch(() => {});
+        }
       }
       setQuestion('');
       setOptions(['', '']);
+      setPhoto(null);
+      setPhotoError('');
       setNotice('투표를 등록했습니다.');
       await refresh();
     });
@@ -165,9 +245,38 @@ export default function AdminPollsPage() {
                     )}
                   </div>
                 ))}
+                <div className={styles.photoField}>
+                  <div className={styles.photoHeader}>
+                    <span className={styles.field}>첨부 사진 (선택)</span>
+                    <span className={styles.meta}>JPG, PNG, WebP · 1장</span>
+                  </div>
+                  <input
+                    type="file"
+                    ref={fileInput}
+                    accept={POLL_IMAGE_ACCEPT}
+                    hidden
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (file) void choosePhoto(file);
+                    }}
+                  />
+                  {photo && <DashboardPollImagePreview src={photo.src} alt="첨부 사진 미리보기" />}
+                  <div className={styles.actions}>
+                    <button type="button" onClick={() => fileInput.current?.click()}>{photo ? '사진 변경' : '사진 선택'}</button>
+                    {photo && <button type="button" onClick={() => {
+                      photoAttempt.current += 1;
+                      setPhoto(null);
+                      setPhotoError('');
+                      setPreparingPhoto(false);
+                    }}>사진 제거</button>}
+                  </div>
+                  {preparingPhoto && <p className={styles.meta} role="status">사진 처리 중…</p>}
+                  {photoError && <p className={styles.error} role="alert">{photoError}</p>}
+                </div>
                 <div className={styles.actions}>
                   <button type="button" disabled={options.length >= 8} onClick={() => setOptions((items) => [...items, ''])}>선택지 추가</button>
-                  <button type="submit" className={styles.primary}>투표 등록</button>
+                  <button type="submit" className={styles.primary} disabled={preparingPhoto}>투표 등록</button>
                 </div>
               </fieldset>
             </form>
@@ -187,6 +296,14 @@ export default function AdminPollsPage() {
                   <span className={poll.closed_at ? styles.closed : styles.open}>{poll.closed_at ? '마감' : '진행 중'}</span>
                 </div>
                 <p className={styles.meta}>{koreanDate.format(new Date(poll.created_at))} · 응답 {poll.counts.reduce((sum, count) => sum + count, 0)}명</p>
+                {poll.image_path && (
+                  <>
+                    <button type="button" aria-expanded={previewPoll === poll.id} onClick={() => setPreviewPoll((current) => current === poll.id ? null : poll.id)}>
+                      {previewPoll === poll.id ? '첨부 사진 닫기' : '첨부 사진 보기'}
+                    </button>
+                    {previewPoll === poll.id && <DashboardPollImage key={poll.image_path} path={poll.image_path} />}
+                  </>
+                )}
                 <ul className={styles.results}>
                   {poll.options.map((option, index) => <li key={option}><span>{option}</span><strong>{poll.counts[index] ?? 0}표</strong></li>)}
                 </ul>
