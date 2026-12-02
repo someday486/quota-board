@@ -1,48 +1,114 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import styles from './DashboardPoll.module.css';
 
 type Poll = { id: string; question: string; options: string[] };
 
-async function readPendingPoll(signal: AbortSignal): Promise<Poll | null> {
-  const { data, error } = await supabase.rpc('get_pending_dashboard_poll').abortSignal(signal);
-  if (error || !Array.isArray(data)) return null;
-  return (data[0] as Poll | undefined) ?? null;
-}
+const POLL_TOPIC = 'dashboard-polls';
 
 export default function DashboardPoll() {
   const [poll, setPoll] = useState<Poll | null>(null);
-  const [choice, setChoice] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [version, setVersion] = useState(0);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const skippedIds = useRef(new Set<string>());
+  const refresh = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    void readPendingPoll(controller.signal).then((pending) => {
-      if (!controller.signal.aborted) setPoll(pending);
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [version]);
+    const skipped = skippedIds.current;
+    let timer: number | undefined;
+    let reading = false;
+    let readAgain = false;
 
-  useEffect(() => {
-    const modal = dialog.current;
-    if (!poll || !modal) return;
-    modal.showModal();
-    return () => { if (modal.open) modal.close(); };
-  }, [poll]);
+    async function readPending() {
+      timer = undefined;
+      if (controller.signal.aborted || document.visibilityState !== 'visible') return;
+      reading = true;
+      try {
+        const { data, error } = await supabase.rpc('get_pending_dashboard_poll', {
+          p_skipped_poll_ids: [...skipped],
+        }).abortSignal(controller.signal);
+        if (controller.signal.aborted || error || !Array.isArray(data)) return;
+        const pending = (data[0] as Poll | undefined) ?? null;
+        // A read started before a dismissal must not bring that poll back.
+        setPoll((current) => {
+          if ((pending && skipped.has(pending.id)) || pending?.id === current?.id) return current;
+          return pending;
+        });
+      } catch {
+        // Leave any open poll intact on a transient connection error.
+      } finally {
+        reading = false;
+        if (readAgain) {
+          readAgain = false;
+          scheduleRead();
+        }
+      }
+    }
 
-  function dismiss() {
-    setPoll(null);
-    setChoice(null);
-    setError('');
+    function scheduleRead(delay = 120) {
+      if (controller.signal.aborted || document.visibilityState !== 'visible') return;
+      if (reading) {
+        readAgain = true;
+        return;
+      }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void readPending(), delay);
+    }
+
+    const catchUp = () => scheduleRead();
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) catchUp(); };
+    refresh.current = catchUp;
+    // Read after joining to avoid missing a commit during connect; fall back if the socket is slow.
+    scheduleRead(1500);
+    const channel = supabase.channel(POLL_TOPIC, { config: { private: true } })
+      .on('broadcast', { event: 'polls_changed' }, catchUp)
+      .subscribe((status) => { if (status === 'SUBSCRIBED') catchUp(); });
+    document.addEventListener('visibilitychange', catchUp);
+    window.addEventListener('online', catchUp);
+    window.addEventListener('pageshow', onPageShow);
+
+    return () => {
+      controller.abort();
+      refresh.current = null;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', catchUp);
+      window.removeEventListener('online', catchUp);
+      window.removeEventListener('pageshow', onPageShow);
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+
+  function dismiss(id: string, showNext = false) {
+    skippedIds.current.add(id);
+    setPoll((current) => current?.id === id ? null : current);
+    if (showNext) refresh.current?.();
   }
 
+  return poll && <PollDialog key={poll.id} poll={poll} onDismiss={(showNext) => dismiss(poll.id, showNext)} />;
+}
+
+function PollDialog({ poll, onDismiss }: { poll: Poll; onDismiss: (showNext?: boolean) => void }) {
+  const [choice, setChoice] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const modal = dialog.current;
+    if (!modal) return;
+    const previousFocus = document.activeElement;
+    modal.showModal();
+    return () => {
+      if (modal.open) modal.close();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected && document.activeElement === document.body) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
   async function submit() {
-    if (busy || !poll || choice === null) return;
+    if (busy || choice === null) return;
     setBusy(true);
     setError('');
     try {
@@ -52,8 +118,7 @@ export default function DashboardPoll() {
       });
       if (result.error) throw result.error;
       if (result.data === 'recorded' || result.data === 'already_voted' || result.data === 'closed') {
-        dismiss();
-        setVersion((value) => value + 1);
+        onDismiss(true);
       } else {
         setError('선택지를 다시 확인해 주세요.');
       }
@@ -64,8 +129,6 @@ export default function DashboardPoll() {
     }
   }
 
-  if (!poll) return null;
-
   return (
     <dialog
       ref={dialog}
@@ -73,7 +136,7 @@ export default function DashboardPoll() {
       aria-labelledby="dashboard-poll-question"
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy) dismiss();
+        if (!busy) onDismiss();
       }}
     >
       <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
@@ -89,7 +152,7 @@ export default function DashboardPoll() {
         </fieldset>
         {error && <p className={styles.error} role="alert">{error}</p>}
         <div className={styles.actions}>
-          <button type="button" onClick={dismiss} disabled={busy}>나중에</button>
+          <button type="button" onClick={() => onDismiss()} disabled={busy}>나중에</button>
           <button type="submit" disabled={choice === null || busy}>{busy ? '제출 중…' : '투표하기'}</button>
         </div>
       </form>
