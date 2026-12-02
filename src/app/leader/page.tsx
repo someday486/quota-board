@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import DashboardPoll from './DashboardPoll';
 import {
   applyApplicationStatusPayload,
   applyRegionTotalPayload,
@@ -1219,6 +1220,7 @@ export default function LeaderPage() {
 
   return (
     <main lang="ko-KR" style={{ minHeight: '100vh', background: '#f3f4f6', padding: isMobile ? 12 : 24 }}>
+      {myUserId && <DashboardPoll key={myUserId} />}
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         {/* 헤더 */}
         <div style={{ ...headerCard, ...(isMobile ? { padding: '16px 14px', alignItems: 'stretch' } : {}) }}>

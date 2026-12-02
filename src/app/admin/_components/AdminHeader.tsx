@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { ghostBtn } from '../styles';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
@@ -12,7 +13,7 @@ type AdminHeaderProps = {
   onGoPeople?: () => void;
   onGoWiki?: () => void;
   onGoRecordings?: () => void;
-  activePage?: 'dashboard' | 'people' | 'wiki' | 'recordings';
+  activePage?: 'dashboard' | 'people' | 'wiki' | 'recordings' | 'polls';
 };
 
 export default function AdminHeader({
@@ -110,6 +111,13 @@ export default function AdminHeader({
             녹취 아카이브
           </button>
         )}
+        <Link
+          href="/admin/polls"
+          aria-current={activePage === 'polls' ? 'page' : undefined}
+          style={{ ...tabBtn(activePage === 'polls'), display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', color: activePage === 'polls' ? '#fff' : '#111', textDecoration: 'none' }}
+        >
+          투표 관리
+        </Link>
         <button onClick={onGoHr} style={{ ...ghostBtn, ...(isMobile ? { width: '100%' } : {}) }}>
           휴가 신청
         </button>
