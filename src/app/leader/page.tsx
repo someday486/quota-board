@@ -101,6 +101,16 @@ const REGION_COLOR: Record<string, string> = {
   제주: '#d9d9d9',
 };
 
+const REGION_COVERAGE: Readonly<Partial<Record<string, string>>> = {
+  부산: '부산 + 경남',
+  대구: '대구 + 경북',
+  대전: '대전 + 세종 + 충남 + 충북(원주권 5개 시군 제외)',
+  전북: '전북',
+  광주: '광주 + 전남',
+  원주: '강원 + 충북 진천·음성·충주·제천·단양',
+  제주: '제주',
+};
+
 const LIMIT_SETTING_KEY = 'apply_limit_per_user_per_day';
 const EXEMPT_SETTING_KEY = 'apply_limit_exempt_user_ids';
 const GROUP_SETTING_KEY = 'active_leader_group'; // 0=전체, 1=1조, 2=2조
@@ -1477,6 +1487,7 @@ export default function LeaderPage() {
             <tbody>
               {statusRows.map((r) => {
                 const bg = REGION_COLOR[r.region_name] ?? '#fff';
+                const coverage = REGION_COVERAGE[r.region_name];
                 const closed = r.is_closed || r.capacity_remaining <= 0 || r.capacity_total <= 0;
                 const isBusy = busyRegionId === r.region_id;
                 const disabled = closed || isBusy || limitBlocked || groupBlocked || restrictionBlocked;
@@ -1487,7 +1498,10 @@ export default function LeaderPage() {
                 return (
                   <React.Fragment key={r.region_id}>
                     <tr style={{ borderTop: '1px solid #eef2f7' }}>
-                      <td style={{ ...tdBig, background: bg, fontWeight: 950, textAlign: 'center'  }}>{r.region_name}</td>
+                      <th scope="row" style={{ ...tdBig, background: bg, fontWeight: 950, textAlign: 'center' }}>
+                        <div>{r.region_name}</div>
+                        {coverage && <div style={regionCoverageText}>{coverage}</div>}
+                      </th>
 
                       <td style={{ ...tdBig, textAlign: 'right', fontWeight: 900 }}>{r.capacity_total}</td>
 
@@ -2079,6 +2093,18 @@ const tdBig: React.CSSProperties = {
   ...td,
   padding: '14px 12px',
   fontSize: 20,
+};
+
+const regionCoverageText: React.CSSProperties = {
+  width: '100%',
+  maxWidth: 168,
+  margin: '4px auto 0',
+  color: '#334155',
+  fontSize: 12,
+  fontWeight: 650,
+  lineHeight: 1.45,
+  wordBreak: 'keep-all',
+  overflowWrap: 'anywhere',
 };
 
 const tdNoticeWrap: React.CSSProperties = {
