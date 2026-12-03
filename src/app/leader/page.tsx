@@ -102,7 +102,7 @@ const REGION_COLOR: Record<string, string> = {
 };
 
 const REGION_COVERAGE: Readonly<Partial<Record<string, string>>> = {
-  부산: '부산 + 경남',
+  부산: '부산 + 울산 + 경남',
   대구: '대구 + 경북',
   대전: '대전 + 세종 + 충남 + 충북(원주권 5개 시군 제외)',
   전북: '전북',
