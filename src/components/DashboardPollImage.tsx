@@ -5,7 +5,25 @@ import { supabase } from '@/lib/supabase';
 import { POLL_IMAGE_BUCKET } from '@/lib/dashboardPollImage';
 import styles from './DashboardPollImage.module.css';
 
-export default function DashboardPollImage({ path, alt = '투표 첨부 사진' }: { path: string; alt?: string }) {
+export function DashboardPollImageFrame({ src, alt, className, loading }: {
+  src: string | null;
+  alt: string;
+  className?: string;
+  loading?: boolean;
+}) {
+  return (
+    <div className={className ? `${styles.frame} ${className}` : styles.frame}>
+      {loading ? <p role="status">첨부 사진 불러오는 중…</p> : src ? (
+        <a href={src} target="_blank" rel="noopener noreferrer" aria-label={`${alt} 새 탭에서 보기`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className={styles.image} src={src} alt={alt} />
+        </a>
+      ) : <p role="status">첨부 사진을 불러오지 못했습니다.</p>}
+    </div>
+  );
+}
+
+export default function DashboardPollImage({ path, alt = '투표 첨부 사진', className }: { path: string; alt?: string; className?: string }) {
   const [result, setResult] = useState<{ src: string } | { src: null } | null>(null);
 
   useEffect(() => {
@@ -32,14 +50,5 @@ export default function DashboardPollImage({ path, alt = '투표 첨부 사진' 
     };
   }, [path]);
 
-  return (
-    <div className={styles.frame}>
-      {!result ? <p role="status">첨부 사진 불러오는 중…</p> : result.src ? (
-        <a href={result.src} target="_blank" rel="noopener noreferrer" aria-label={`${alt} 새 탭에서 보기`}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className={styles.image} src={result.src} alt={alt} />
-        </a>
-      ) : <p role="status">첨부 사진을 불러오지 못했습니다.</p>}
-    </div>
-  );
+  return <DashboardPollImageFrame src={result?.src ?? null} alt={alt} className={className} loading={!result} />;
 }

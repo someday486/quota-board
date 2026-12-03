@@ -6,7 +6,8 @@
 .form { max-width: 520px; margin-top: 12px; }
 .form fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .field { display: grid; gap: 4px; min-width: 0; font-size: 14px; font-weight: 700; }
-.field input { width: 100%; min-width: 0; height: 42px; box-sizing: border-box; padding: 0 10px; border: 1px solid #9ca3af; border-radius: 8px; color: #111827; background: #fff; font: inherit; }
+.field input, .field select { width: 100%; min-width: 0; height: 42px; box-sizing: border-box; padding: 0 10px; border: 1px solid #9ca3af; border-radius: 8px; color: #111827; background: #fff; font: inherit; }
+.templatePicker { max-width: 520px; margin-top: 12px; }
 .optionRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .optionEditor { display: grid; gap: 8px; min-width: 0; padding: 10px 0; border-top: 1px solid #d1d5db; }
 .optionEditor p { margin: 0; }
@@ -19,9 +20,13 @@
 .list { display: grid; gap: 12px; margin-top: 12px; }
 .poll { padding: 14px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; }
 .pollHeading h3 { min-width: 0; margin: 0; font-size: 17px; overflow-wrap: anywhere; }
-.open, .closed { font-size: 13px; font-weight: 800; white-space: nowrap; }
-.open { color: #166534; }
-.closed, .meta { color: #4b5563; }
+.status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 4px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.running { color: #14624a; background: #e6f3ed; }
+.draft { color: #3d5871; background: #ebf1f8; }
+.paused { color: #825019; background: #fff0d9; }
+.closed { color: #4b5563; background: #f0f2f4; }
+.meta { color: #4b5563; }
 .meta { margin: 5px 0 10px; font-size: 13px; }
 .results { display: grid; gap: 5px; padding: 0; list-style: none; }
 .results li { min-width: 0; border-top: 1px solid #e5e7eb; padding: 6px 0 0; overflow-wrap: anywhere; }

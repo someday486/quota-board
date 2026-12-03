@@ -1,0 +1,68 @@
+.dialog {
+  --poll-ink: #172b28;
+  --poll-accent: #146858;
+  --poll-line: #dbe5e0;
+  width: min(528px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid #cad8d1;
+  border-radius: 8px;
+  color: var(--poll-ink);
+  background: #fff;
+  box-shadow: 0 24px 76px rgb(17 36 30 / 27%);
+}
+.dialog::backdrop { background: rgb(17 30 28 / 62%); }
+.form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100dvh - 34px); }
+.header { padding: 18px 24px 20px; border-bottom: 1px solid var(--poll-line); background: #f4f8f6; }
+.headerLine, .badges, .badge { display: flex; align-items: center; gap: 8px; }
+.headerLine { justify-content: space-between; }
+.badges { flex-wrap: wrap; }
+.badge { color: var(--poll-accent); font-size: 13px; font-weight: 800; }
+.ballotMark { width: 14px; height: 14px; box-sizing: border-box; display: inline-block; border: 1.5px solid currentColor; border-radius: 3px; }
+.ballotMark::after { content: ''; display: block; width: 6px; height: 3px; margin: 3px 0 0 2px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
+.previewBadge { font-size: 12px; font-weight: 750; color: #805124; background: #fcf1df; padding: 3px 7px; border-radius: 4px; }
+.dialog h2 { margin: 8px 0 0; font-size: 25px; font-weight: 820; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
+.close { width: 34px; height: 34px; flex: none; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #4a625d; cursor: pointer; font: 24px/1 system-ui, sans-serif; }
+.close:hover:not(:disabled) { background: #e5efe9; color: var(--poll-ink); }
+.content { min-height: 0; overflow-y: auto; padding: 16px 24px 18px; }
+.choices { display: grid; gap: 9px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.optionCard { min-width: 0; overflow: hidden; border: 1px solid var(--poll-line); border-radius: 8px; background: #fff; transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease; }
+.optionCard:hover { border-color: #9ebfb4; }
+.optionCard:has(:checked) { border-color: var(--poll-accent); background: #edf7f2; box-shadow: inset 0 0 0 1px var(--poll-accent); }
+.optionCard:has(input:focus-visible) { outline: 2px solid var(--poll-accent); outline-offset: 2px; }
+.option { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr) 20px; gap: 11px; align-items: center; min-height: 52px; padding: 9px 13px; box-sizing: border-box; cursor: pointer; }
+.option input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.ordinal { display: grid; place-items: center; width: 30px; height: 28px; border-radius: 5px; color: #4f655f; background: #edf3ef; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.optionLabel { min-width: 0; font-size: 15px; font-weight: 720; overflow-wrap: anywhere; }
+.radioMark { display: grid; place-items: center; width: 19px; height: 19px; box-sizing: border-box; border: 1px solid #9cb1a9; border-radius: 50%; background: #fff; }
+.option input:checked ~ .ordinal { color: #145949; background: #d7ede3; }
+.option input:checked ~ .radioMark { border-color: var(--poll-accent); background: var(--poll-accent); }
+.option input:checked ~ .radioMark::after { content: ''; width: 7px; height: 4px; margin-top: -2px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.optionCard .optionMedia { width: auto; height: min(25dvh, 186px); margin: 0 8px 8px; border-radius: 5px; background: #f1f4f2; }
+.footer { padding: 13px 24px; border-top: 1px solid var(--poll-line); background: #fbfdfc; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.actions button { min-height: 42px; padding: 0 14px; border: 1px solid transparent; border-radius: 6px; font: inherit; font-size: 14px; font-weight: 760; cursor: pointer; }
+.primary { min-width: 116px; color: #fff; background: var(--poll-accent); }
+.primary:hover:not(:disabled) { background: #0e5144; }
+.actions .secondary { color: #3f5b53; border-color: #dce6e0; background: #fff; }
+.secondary:hover:not(:disabled) { background: #eef4f0; }
+.actions button:disabled, .close:disabled { opacity: .52; cursor: default; }
+.actions button:focus-visible, .close:focus-visible { outline: 2px solid var(--poll-accent); outline-offset: 2px; }
+.previewMessage, .error { margin: 0 0 9px; font-size: 13px; overflow-wrap: anywhere; }
+.previewMessage { color: #226050; }
+.error { color: #a3292c; }
+
+@media (min-width: 640px) {
+  .wide { width: min(748px, calc(100% - 24px)); }
+  .comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+@media (max-width: 479px) {
+  .header, .content, .footer { padding-left: 14px; padding-right: 14px; }
+  .dialog h2 { font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .optionCard { transition: none; }
+}
